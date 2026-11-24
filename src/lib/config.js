@@ -23,9 +23,9 @@ export const PAYKIT_BITCOIN_METHOD_IDS = {
   regtestP2pkh: "btc-regtest-p2pkh"
 };
 export const RELAY_URL = "https://httprelay.pubky.app/inbox/";
-export const NEXUS_URL = import.meta.env.VITE_NEXUS_URL || "https://nexus.pubky.app";
-export const CDN_URL = import.meta.env.VITE_CDN_URL || `${NEXUS_URL}/static`;
-export const PKARR_RELAYS = (import.meta.env.VITE_PKARR_RELAYS || "https://pkarr.pubky.app,https://pkarr.pubky.org")
+export const NEXUS_URL = import.meta.env?.VITE_NEXUS_URL || "https://nexus.pubky.app";
+export const CDN_URL = import.meta.env?.VITE_CDN_URL || `${NEXUS_URL}/static`;
+export const PKARR_RELAYS = (import.meta.env?.VITE_PKARR_RELAYS || "https://pkarr.pubky.app,https://pkarr.pubky.org")
   .split(",")
   .map((relay) => relay.trim())
   .filter(Boolean);
@@ -40,19 +40,19 @@ export const DEFAULT_BACKGROUNDS = [
     id: "back1",
     label: "Back 1",
     type: "image",
-    src: new URL("../assets/back1.png", import.meta.url).href
+    src: new URL("../assets/back1.webp", import.meta.url).href
   },
   {
     id: "back2",
     label: "Back 2",
     type: "image",
-    src: new URL("../assets/back2.png", import.meta.url).href
+    src: new URL("../assets/back2.webp", import.meta.url).href
   },
   {
     id: "back3",
     label: "Back 3",
     type: "image",
-    src: new URL("../assets/back3.png", import.meta.url).href
+    src: new URL("../assets/back3.webp", import.meta.url).href
   }
 ];
 

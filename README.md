@@ -94,11 +94,11 @@ In practice:
 
 ## Run locally
 
-1. Install Node.js 20 or newer
+1. Install Node.js 24 LTS (Node 22.12 or newer is also supported)
 2. Install dependencies:
 
    ```bash
-   npm install
+   npm ci
    ```
 
 3. Start the dev server:
@@ -108,6 +108,37 @@ In practice:
    ```
 
 4. Open the local URL shown by Vite
+
+The development server listens on `127.0.0.1` by default. Use `npm run dev -- --host` only when you intentionally need access from another device.
+
+## Checks
+
+```bash
+npm run check
+npm audit
+```
+
+The regression suite covers untrusted profile data, media uploads, Bitcoin checksums, session and navigation races, progressive loading, partial-save retries, Paykit cleanup, and the existing Nexus `/v0` integration.
+
+See [the security audit](docs/security-audit-2026-11-24.md) for the changes, verification, and remaining manual checks.
+
+### Continuous integration
+
+[GitHub Actions](.github/workflows/ci.yml) runs on pull requests, pushes to `main`, and manual dispatch. It installs the lockfile with lifecycle scripts disabled, then runs tests and the production build on Node 22 and 24. The Node 24 job also runs `npm audit --audit-level=high`, failing on high or critical advisories. Actions are pinned to commit hashes and the workflow has read-only repository access.
+
+## Source layout
+
+| Location | Responsibility |
+| --- | --- |
+| `src/app.js` | Routes, UI events, state transitions, authentication and save coordination, DOM effects |
+| `src/ui/` | Homepage, profile, posts, editor, panels and dialog templates; keyboard focus restoration |
+| `src/lib/pubky.js` | Profile loading and saving, retry checkpoints, Paykit synchronization |
+| `src/lib/profile-data.js` | Draft defaults, validation and Social v0 document serialization |
+| `src/lib/homeserver.js`, `src/lib/nexus.js` | Bounded public reads and Nexus v0 queries |
+| `src/lib/media.js`, `src/lib/posts.js` | Media resolution, blob ownership and post loading |
+| `src/lib/session.js` | SDK initialization, Ring authentication and session lifecycle |
+
+View functions receive explicit data and state; they do not mutate application state or start network requests. The existing `pubky.js` exports remain available to callers.
 
 ## Build for production
 
@@ -121,11 +152,15 @@ Vite will generate a static output in `dist/`.
 
 ## Deployment
 
+The [Deploy workflow](.github/workflows/deploy.yml) builds and publishes a container on pushes to `main`, then deploys it to the `mypubky-com` Cloud Run service behind the Google Cloud load balancer. It also supports manual dispatch. The Docker build runs `npm run check` before producing the Nginx runtime image, so failed tests or builds stop publication.
+
+`nginx.conf` serves the SPA on port 3000, caches hashed assets, and supplies the response security headers used by the Cloud Run deployment. GitHub credentials and cloud deployment secrets are managed by the operations workflow.
+
 The app is designed to be deployable as a static site.
 
 Typical flow:
 
-1. Run `npm install`
+1. Run `npm ci`
 2. Run `npm run build`
 3. Upload the generated `dist/` folder to a static host
 
@@ -143,15 +178,28 @@ This repo now includes common static-host fallback files:
 
 - `public/.htaccess` for Apache-style hosting
 - `public/_redirects` for Netlify-style hosting
+- `public/_headers` for Netlify and Cloudflare Pages security headers
 
 After `npm run build`, make sure those files are uploaded with the rest of `dist/`.
+
+The HTML includes a content security policy. Apache (`mod_headers`), Netlify, and Cloudflare Pages configurations additionally deny framing and set response headers, including long-lived caching for Vite's hashed assets. Other hosts need equivalent response-header configuration; the Vite preview server does not apply these hosting files.
+
+## Loading and save recovery
+
+The SDK loads at startup in a separate, cacheable bundle. The profile card appears before optional posts, tags, payment methods and mention details finish loading. Avatar and background preloads run together. Built-in backgrounds and the homepage demo use lossless WebP at their original dimensions; the original PNG sources are retained. Uploaded media is not recompressed.
+
+Saves show the confirmed local profile immediately after storage writes finish. Optional content refreshes separately. Partial failures keep the editor and draft open, reuse successful uploads, and retry unfinished writes. Recovery checkpoints last while the draft remains open in this page; they are not a persistent offline queue. Multiple public-file writes are still not atomic.
+
+Escape closes the topmost dialog first, then an open card panel. Closing the editor uses the same behavior as Cancel and discards unsaved edits. A save in progress cannot be dismissed. Closing the Ring dialog cancels its pending approval, and focus returns to the opening control when available.
 
 ## Notes
 
 - Auth is handled with Pubky Ring QR approval
-- Sessions are stored locally and restored when possible
+- Cookie-session metadata is stored locally and restored when possible; the SDK keeps the authentication cookie separate
 - The app includes lightweight session diagnostics to help explain when a session expires or loses required permissions
 - Uploaded media is currently capped by app rules for simpler UX
+- New uploads accept PNG, JPEG, GIF, WebP and AVIF images, plus MP4, WebM, Ogg and MOV backgrounds. SVG and HTML uploads are rejected. The 10 MB limit and media signatures are checked again before writing.
+- Nexus remains on `/v0` and shared profiles remain under `/pub/pubky.app/`. Social v1 migration is intentionally deferred.
 
 ## Vision
 

@@ -250,6 +250,8 @@ video {
 .home-page {
   min-height: 100vh;
   padding: 0;
+  /* Keep the enlarged hero artwork from widening the scrollable page. */
+  overflow-x: clip;
   background:
     radial-gradient(circle at 20% 20%, rgba(255, 255, 255, 0.08), transparent 28%),
     radial-gradient(circle at 78% 10%, rgba(200, 255, 0, 0.1), transparent 22%),
@@ -735,6 +737,10 @@ video {
   transform: rotateY(180deg);
 }
 
+.profile-face--with-back {
+  padding-top: 24px;
+}
+
 .profile-card--panel .profile-face--front {
   position: absolute;
   inset: 0;
@@ -801,7 +807,7 @@ video {
   flex-direction: column;
   align-items: center;
   gap: 48px;
-  padding: 48px 48px 64px;
+  padding: 48px 48px 32px;
 }
 
 .profile-card__header {
@@ -1324,6 +1330,8 @@ video {
 
 .donate-panel__topbar {
   width: 100%;
+  /* Halve the following 32px gap without changing the remaining panel spacing. */
+  margin-bottom: -16px;
 }
 
 .donate-tabs {
@@ -2206,6 +2214,10 @@ video {
 
   .profile-face--back {
     padding: 32px 24px;
+  }
+
+  .profile-face--with-back {
+    padding-top: 16px;
   }
 
   .profile-card__main {

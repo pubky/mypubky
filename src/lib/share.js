@@ -1,8 +1,9 @@
 import { DEFAULT_BACKGROUNDS } from "./config.js";
 import { shortenPubky } from "./utils.js";
+import { sanitizeMediaUrl } from "./urls.js";
 
 function escapeXml(value = "") {
-  return value
+  return String(value ?? "")
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
@@ -17,7 +18,7 @@ export function createShareCardSvg(profile) {
   const name = escapeXml(profile.name || "Your name");
   const bio = escapeXml(profile.bio || "Portable profile for the freedom web");
   const pubky = escapeXml(shortenPubky(profile.pubky));
-  const avatar = escapeXml(profile.resolvedAvatarUrl || profile.image || "");
+  const avatar = escapeXml(sanitizeMediaUrl(profile.resolvedAvatarUrl || profile.image || ""));
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg width="1200" height="630" viewBox="0 0 1200 630" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -27,7 +28,7 @@ export function createShareCardSvg(profile) {
       <stop offset="1" stop-color="rgba(255,255,255,0.02)" />
     </linearGradient>
   </defs>
-  <image href="${background}" width="1200" height="630" preserveAspectRatio="xMidYMid slice"/>
+  <image href="${escapeXml(sanitizeMediaUrl(background))}" width="1200" height="630" preserveAspectRatio="xMidYMid slice"/>
   <rect width="1200" height="630" fill="rgba(5,5,10,0.28)"/>
   <rect x="350" y="75" rx="32" width="500" height="480" fill="#05050a"/>
   <rect x="350" y="75" rx="32" width="500" height="480" fill="url(#cardGlow)"/>

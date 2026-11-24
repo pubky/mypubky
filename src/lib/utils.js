@@ -1,4 +1,6 @@
 import { DEFAULT_BACKGROUNDS, SOCIAL_PLATFORMS } from "./config.js";
+import { isPubkyIdentifier, normalizeLinkUrl } from "./urls.js";
+export { sanitizeLinkUrl, sanitizeMediaUrl } from "./urls.js";
 
 export function normalizeCardBackgroundMode(mode = "", legacyVisible = true) {
   if (mode === "dark" || mode === "blur" || mode === "clear") {
@@ -9,7 +11,7 @@ export function normalizeCardBackgroundMode(mode = "", legacyVisible = true) {
 }
 
 export function escapeHtml(value = "") {
-  return value
+  return String(value ?? "")
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
@@ -51,12 +53,13 @@ export function normalizePubkyIdentifier(value = "") {
   }
 
   const pkPrefixed = normalized.match(/^pk:([a-z0-9]{52})$/i);
-  if (pkPrefixed) return pkPrefixed[1].toLowerCase();
+  if (pkPrefixed) normalized = pkPrefixed[1].toLowerCase();
 
   const pubkyPrefixed = normalized.match(/^pubky([a-z0-9]{52})$/i);
-  if (pubkyPrefixed) return pubkyPrefixed[1].toLowerCase();
+  if (pubkyPrefixed) normalized = pubkyPrefixed[1].toLowerCase();
 
-  return normalized;
+  normalized = normalized.toLowerCase();
+  return isPubkyIdentifier(normalized) ? normalized : "";
 }
 
 export function formatPubkyIdentifier(pubky = "") {
@@ -68,34 +71,7 @@ export function cn(...values) {
   return values.filter(Boolean).join(" ");
 }
 
-export function normalizeUrl(value = "") {
-  const trimmed = value.trim();
-  if (!trimmed) return "";
-  const lower = trimmed.toLowerCase();
-  const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-  if (trimmed.startsWith("pubky://")) {
-    const withoutScheme = trimmed.slice("pubky://".length);
-    const pubky = withoutScheme.split("/").filter(Boolean)[0] || "";
-    if (!pubky) return "";
-    return `https://pubky.app/profile/${pubky}`;
-  }
-
-  if (emailPattern.test(trimmed)) {
-    return `mailto:${trimmed}`;
-  }
-
-  if (lower.startsWith("mailto")) {
-    const address = extractMailtoAddress(trimmed);
-    if (!address) return "";
-    return `mailto:${address}`;
-  }
-
-  if (lower.startsWith("http://") || lower.startsWith("https://")) {
-    return trimmed;
-  }
-  return `https://${trimmed}`;
-}
+export const normalizeUrl = normalizeLinkUrl;
 
 export function canonicalizeStoredUrl(value = "") {
   const normalized = normalizeUrl(String(value || "").trim());
@@ -107,25 +83,6 @@ export function canonicalizeStoredUrl(value = "") {
   }
 
   return normalized;
-}
-
-export function sanitizeBrowserUrl(value = "") {
-  const trimmed = String(value || "").trim();
-  if (!trimmed) return "";
-  const lower = trimmed.toLowerCase();
-
-  if (
-    lower.startsWith("https://") ||
-    lower.startsWith("http://") ||
-    lower.startsWith("mailto:") ||
-    lower.startsWith("data:") ||
-    lower.startsWith("blob:") ||
-    trimmed.startsWith("/")
-  ) {
-    return trimmed;
-  }
-
-  return "";
 }
 
 export function isMailtoUrl(value = "") {
@@ -209,7 +166,8 @@ export function splitLinks(links = [], extraSocials = []) {
   const socials = new Map();
   const buttons = [];
 
-  for (const link of links) {
+  for (const link of (Array.isArray(links) ? links : []).slice(0, 20)) {
+    if (!link || typeof link !== "object") continue;
     const normalized = canonicalizeStoredUrl(resolveStoredLinkUrl(link));
     if (!normalized) continue;
 
@@ -221,27 +179,29 @@ export function splitLinks(links = [], extraSocials = []) {
         label: platform.label,
         icon: platform.icon,
         url: normalized,
-        title: link.title || platform.label
+        title: typeof link.title === "string" ? link.title.slice(0, 100) : platform.label
       });
       continue;
     }
 
     buttons.push({
-      title: link.title || "Link",
+      title: typeof link.title === "string" ? link.title.slice(0, 100) : "Link",
       url: normalized
     });
   }
 
-  for (const social of extraSocials) {
+  for (const social of (Array.isArray(extraSocials) ? extraSocials : []).slice(0, 10)) {
+    if (!social || typeof social !== "object") continue;
     const normalized = canonicalizeStoredUrl(social.url || "");
     if (!normalized || !social.key || social.key === "pubky") continue;
     const platform = SOCIAL_PLATFORMS.find((entry) => entry.key === social.key);
+    if (!platform) continue;
     socials.set(social.key, {
       key: social.key,
       label: platform?.label || social.key,
       icon: platform?.icon || social.key,
       url: normalized,
-      title: social.title || platform?.label || social.key
+      title: typeof social.title === "string" ? social.title.slice(0, 100) : platform.label
     });
   }
 
@@ -252,43 +212,47 @@ export function splitLinks(links = [], extraSocials = []) {
 }
 
 export function mergeProfileData(pubkyProfile = {}, cardProfile = {}) {
+  pubkyProfile = pubkyProfile && typeof pubkyProfile === "object" ? pubkyProfile : {};
+  cardProfile = cardProfile && typeof cardProfile === "object" ? cardProfile : {};
+  const text = (value, limit = 2048) => typeof value === "string" ? value.slice(0, limit) : "";
+  const flag = (value, fallback) => typeof value === "boolean" ? value : fallback;
   const unifiedLinks = Array.isArray(pubkyProfile.links) ? [...pubkyProfile.links] : [];
   const extraLinks = Array.isArray(cardProfile.extraLinks) ? cardProfile.extraLinks : [];
   const extraSocials = Array.isArray(cardProfile.extraSocials) ? cardProfile.extraSocials : [];
   const categorized = splitLinks(unifiedLinks.concat(extraLinks), extraSocials);
-  const backgroundId = cardProfile.backgroundId || DEFAULT_BACKGROUNDS[0].id;
+  const backgroundId = cardProfile.backgroundId === "custom" || DEFAULT_BACKGROUNDS.some((entry) => entry.id === cardProfile.backgroundId)
+    ? cardProfile.backgroundId : DEFAULT_BACKGROUNDS[0].id;
   const isCustomBackground = backgroundId === "custom";
   const fallbackBackground =
     DEFAULT_BACKGROUNDS.find((background) => background.id === backgroundId) ||
     DEFAULT_BACKGROUNDS[0];
 
   return {
-    pubky: cardProfile.pubky || "",
-    name: pubkyProfile.name || "",
-    bio: pubkyProfile.bio || "",
-    image: pubkyProfile.image || "",
+    pubky: normalizePubkyIdentifier(cardProfile.pubky),
+    name: text(pubkyProfile.name, 50),
+    bio: text(pubkyProfile.bio, 160),
+    image: text(pubkyProfile.image),
     links: unifiedLinks,
     buttonLinks: categorized.buttons,
     socialLinks: categorized.socials,
-    status: pubkyProfile.status || "",
+    status: text(pubkyProfile.status, 100),
     backgroundId,
     backgroundType:
-      cardProfile.backgroundType ||
-      (isCustomBackground ? "image" : fallbackBackground.type),
-    backgroundUrl: cardProfile.backgroundUrl || fallbackBackground.src,
-    cardPosition: cardProfile.cardPosition || "center",
+      (isCustomBackground && cardProfile.backgroundType === "video" ? "video" : "image"),
+    backgroundUrl: isCustomBackground ? text(cardProfile.backgroundUrl) || fallbackBackground.src : fallbackBackground.src,
+    cardPosition: ["left", "center", "right"].includes(cardProfile.cardPosition) ? cardProfile.cardPosition : "center",
     cardBackgroundMode: normalizeCardBackgroundMode(
       cardProfile.cardBackgroundMode,
       cardProfile.cardBackgroundVisible ?? true
     ),
-    showLatestPost: cardProfile.showLatestPost ?? true,
-    showTags: cardProfile.showTags ?? true,
-    donateEnabled: cardProfile.donateEnabled ?? false,
-    donateEndpoint: cardProfile.donateEndpoint || "",
-    bitcoinAddress: cardProfile.bitcoinAddress || "",
+    showLatestPost: flag(cardProfile.showLatestPost, true),
+    showTags: flag(cardProfile.showTags, true),
+    donateEnabled: flag(cardProfile.donateEnabled, false),
+    donateEndpoint: normalizePubkyIdentifier(cardProfile.pubky),
+    bitcoinAddress: text(cardProfile.bitcoinAddress, 120),
     paykitMethods: Array.isArray(cardProfile.paykitMethods) ? cardProfile.paykitMethods : [],
     latestPosts: Array.isArray(cardProfile.latestPosts) ? cardProfile.latestPosts : [],
-    tags: cardProfile.tags || []
+    tags: Array.isArray(cardProfile.tags) ? cardProfile.tags.slice(0, 8) : []
   };
 }
 
@@ -316,7 +280,7 @@ export function formatRelativeTime(timestamp) {
 }
 
 export function uid(prefix = "id") {
-  return `${prefix}-${Math.random().toString(36).slice(2, 10)}`;
+  return `${prefix}-${crypto.randomUUID()}`;
 }
 
 export function clampUploadSize(file, maxBytes) {
