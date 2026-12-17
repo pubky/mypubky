@@ -37,6 +37,7 @@ jobs:
           registry: ${{ env.REGISTRY }}
           image: ${{ env.IMAGE }}
           context: .
+          build_args: VITE_PUBKY_ACCOUNTS_AUTHORIZATION_URL=${{ vars.VITE_PUBKY_ACCOUNTS_AUTHORIZATION_URL }}
           cache_from: type=gha
           cache_to: type=gha,mode=max
 

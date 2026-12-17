@@ -14,7 +14,9 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-RUN npm run check
+ARG BUILD_MODE=production
+ARG VITE_PUBKY_ACCOUNTS_AUTHORIZATION_URL
+RUN npm test && npm run build -- --mode "$BUILD_MODE"
 
 # --- Production ---
 FROM nginxinc/nginx-unprivileged:stable-alpine-slim AS runner

@@ -934,7 +934,6 @@ export class MyPubkyApp {
       }
     } catch (error) {
       if (this.state.auth?.id === requestId) {
-        console.error("Pubky auth failed", error);
         this.state.auth = {
           ...this.state.auth,
           error: error?.message || "Auth request was cancelled."

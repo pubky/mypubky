@@ -1,5 +1,5 @@
 import { AuthFlowKind, Client, Pubky } from "@synonymdev/pubky";
-import { AUTH_CAPABILITY_ENTRIES, AUTH_CAPABILITIES, PKARR_RELAYS, RELAY_URL, STORAGE_KEYS } from "./config.js";
+import { APP_NAME, AUTH_CAPABILITY_ENTRIES, AUTH_CAPABILITIES, PKARR_RELAYS, RELAY_URL, STORAGE_KEYS } from "./config.js";
 import { isPubkyIdentifier } from "./urls.js";
 import { withTimeout } from "./http.js";
 
@@ -59,8 +59,7 @@ export function createSessionStateError(message, reason, diagnostic = null) {
     "restore-failed",
     "expired",
     "capability-mismatch",
-    "write-forbidden",
-    "restore-missing-pubky"
+    "write-forbidden"
   ].includes(reason);
   error.diagnostic = diagnostic;
   return error;
@@ -97,27 +96,6 @@ export function extractSessionPubky(session) {
   return "";
 }
 
-function getStoredSessionExport() {
-  return storage.getItem(STORAGE_KEYS.lastSession) || "";
-}
-
-function clearStoredSession({ keepPubky = false } = {}) {
-  storage.removeItem(STORAGE_KEYS.lastSession);
-  if (!keepPubky) {
-    storage.removeItem(STORAGE_KEYS.lastPubky);
-  }
-}
-
-export function invalidateStoredSession({ clearStorage = true, keepPubky = false, reason = "", details = {} } = {}) {
-  resetActiveSession();
-  if (clearStorage) {
-    clearStoredSession({ keepPubky });
-  }
-  if (reason) {
-    writeSessionDiagnostic(reason, details);
-  }
-}
-
 export function resetActiveSession() {
   sessionGeneration += 1;
   activeSession = null;
@@ -130,53 +108,44 @@ export function isCurrentSession(session) {
   return session === activeSession;
 }
 
-export function persistSession(session) {
-  // A completed save must not resurrect a session after sign-out or an account switch.
-  if (!isCurrentSession(session)) return;
-  storage.setItem(STORAGE_KEYS.lastSession, session.export());
-  storage.setItem(STORAGE_KEYS.lastPubky, extractSessionPubky(session));
-  clearSessionDiagnostic();
-}
-
 export async function getStoredSession() {
   if (activeSession) {
     return activeSession;
   }
   if (restoringSession) return restoringSession;
 
-  const sessionExport = getStoredSessionExport();
-  if (!sessionExport) return null;
+  const id = storage.getItem(STORAGE_KEYS.lastSession);
+  if (!id) return null;
 
   const generation = sessionGeneration;
+  const isCurrent = () => generation === sessionGeneration && id === storage.getItem(STORAGE_KEYS.lastSession);
   restoringSession = (async () => {
     try {
-      const sdk = getSdk();
-      const session = await withTimeout(sdk.restoreSession(sessionExport));
-      if (generation !== sessionGeneration) return null;
+      const session = await withTimeout(getSdk().browserSessionStore.restore(id));
+      const info = await session.grant?.sessionInfo();
+      if (!isCurrent()) return null;
       const pubky = extractSessionPubky(session);
-      if (!isPubkyIdentifier(pubky)) {
-        clearStoredSession();
-        writeSessionDiagnostic("restore-missing-pubky", {
-          message: "Stored session restored without a valid public key."
-        });
+      if (info?.clientId !== APP_NAME || !isPubkyIdentifier(pubky)) {
+        storage.removeItem(STORAGE_KEYS.lastSession);
+        writeSessionDiagnostic("restore-failed");
         return null;
       }
-
-      storage.setItem(STORAGE_KEYS.lastPubky, pubky);
-      activeSession = session;
-      if (hasRequiredCapabilities(session)) {
-        clearSessionDiagnostic();
-      } else {
-        writeSessionDiagnostic("restored-missing-capabilities", {
-          pubky,
-          capabilities: getSessionCapabilities(session)
-        });
+      if (!hasProfileGrant(session)) {
+        storage.removeItem(STORAGE_KEYS.lastSession);
+        writeSessionDiagnostic("restored-missing-capabilities");
+        void revoke(session);
+        return null;
       }
+      activeSession = session;
+      clearSessionDiagnostic();
       return session;
-    } catch {
-      if (generation !== sessionGeneration) return null;
+    } catch (error) {
+      if (!isCurrent()) return null;
       activeSession = null;
-      clearStoredSession({ keepPubky: true });
+      // Keep the reference on a timeout or network failure.
+      if (["AuthenticationError", "InvalidInput", "ClientStateError"].includes(error?.name)) {
+        storage.removeItem(STORAGE_KEYS.lastSession);
+      }
       writeSessionDiagnostic("restore-failed", {
         message: "The stored session could not be restored."
       });
@@ -242,6 +211,13 @@ export function hasRequiredCapabilities(session, requiredEntries = AUTH_CAPABILI
   );
 }
 
+// The grant must cover the three requested paths without broader access.
+function hasProfileGrant(session) {
+  const granted = getSessionCapabilities(session);
+  return session.grant && granted.length === AUTH_CAPABILITY_ENTRIES.length &&
+    AUTH_CAPABILITY_ENTRIES.every((entry) => granted.includes(entry));
+}
+
 function createCanceledError() {
   const error = new Error("Auth flow canceled");
   error.name = "AuthFlowCanceled";
@@ -304,7 +280,10 @@ function createCancelableAuthApproval(flow) {
 
       try {
         const maybeSession = await flow.tryPollOnce();
-        if (canceled) throw createCanceledError();
+        if (canceled) {
+          void revoke(maybeSession);
+          throw createCanceledError();
+        }
         if (maybeSession) return maybeSession;
       } catch (error) {
         if (canceled) throw createCanceledError();
@@ -328,7 +307,10 @@ function createCancelableAuthApproval(flow) {
 export async function createAuthFlow() {
   cancelCurrentAuth?.();
   const sdk = getSdk();
-  const authFlow = sdk.startCookieAuthFlow(AUTH_CAPABILITIES, AuthFlowKind.signin(), RELAY_URL);
+  const authFlow = await sdk.startGrantAuthFlow(AUTH_CAPABILITIES, AuthFlowKind.signin(), {
+    clientId: APP_NAME,
+    relay: RELAY_URL
+  });
   const { awaitApproval, cancelAuthFlow } = createCancelableAuthApproval(authFlow);
   cancelCurrentAuth = cancelAuthFlow;
   // The UI attaches its handler after creating the QR; cancellation must never become unhandled.
@@ -345,15 +327,28 @@ export async function createAuthFlow() {
 export async function waitForAuth(approvalPromise, isCurrent = () => true) {
   const generation = sessionGeneration;
   const session = await approvalPromise;
-  if (generation !== sessionGeneration || !isCurrent()) throw createCanceledError();
+  return adoptGrant(session, () => generation === sessionGeneration && isCurrent());
+}
+
+// Accounts has already stored its child grant. Only direct Ring approvals need saving.
+export async function adoptGrant(session, isCurrent, storedSession) {
   const pubky = extractSessionPubky(session);
-  if (!isPubkyIdentifier(pubky) || !hasRequiredCapabilities(session)) {
-    throw createSessionStateError("Pubky Ring did not grant the required profile permissions. Please sign in again.", "capability-mismatch");
+  try {
+    if (!isCurrent()) throw createCanceledError();
+    if (!isPubkyIdentifier(pubky) || !hasProfileGrant(session)) {
+      throw createSessionStateError("The required profile permissions were not granted. Please sign in again.", "capability-mismatch");
+    }
+    const saved = storedSession ?? await getSdk().browserSessionStore.save(session);
+    if (!isCurrent() || saved.clientId !== APP_NAME) throw createCanceledError();
+    storage.setItem(STORAGE_KEYS.lastSession, saved.id);
+  } catch (error) {
+    void revoke(session);
+    throw error;
   }
   sessionGeneration += 1;
   restoringSession = null;
   activeSession = session;
-  persistSession(session);
+  clearSessionDiagnostic();
 
   return {
     session,
@@ -362,6 +357,13 @@ export async function waitForAuth(approvalPromise, isCurrent = () => true) {
 }
 
 export async function restoreSession() {
+  // A pre-grant cookie can only be revoked, never used to sign in.
+  const legacy = storage.getItem(STORAGE_KEYS.legacySession);
+  if (legacy) {
+    storage.removeItem(STORAGE_KEYS.legacySession);
+    storage.removeItem(STORAGE_KEYS.lastPubky);
+    void getSdk().restoreSession(legacy).then(revoke).catch(() => {});
+  }
   const session = await getStoredSession();
   return {
     pubky: extractSessionPubky(session),
@@ -370,17 +372,18 @@ export async function restoreSession() {
   };
 }
 
-export async function signOut() {
+async function revoke(session) {
+  try {
+    await session?.signout();
+  } catch {
+    // The SDK keeps failed revocations for retry. Never reselect a discarded grant.
+  }
+}
+
+export function signOut() {
   const session = activeSession;
   resetActiveSession();
-  clearStoredSession();
+  storage.removeItem(STORAGE_KEYS.lastSession);
   clearSessionDiagnostic();
-
-  if (!session || typeof session.signout !== "function") return;
-
-  try {
-    await session.signout();
-  } catch {
-    // ignore signout failures and still clear local state
-  }
+  return revoke(session);
 }

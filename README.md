@@ -8,7 +8,7 @@ It is designed to feel more like a shareable identity card than a typical "link 
 
 - Presents a public profile at a route like `/:pubky`
 - Reads shared identity data from `pubky.app`
-- Lets the owner sign in with Pubky Ring and edit their profile
+- Lets the owner sign in with Pubky Ring or launch from Pubky Accounts to edit their profile
 - Supports custom image or video backgrounds
 - Supports left, center, or right card placement
 - Supports multiple card background modes: `Dark`, `Blur`, and `Clear`
@@ -33,7 +33,7 @@ The editing experience uses a 3D card flip. The public profile, share state, don
 
 ### Editing
 
-- Sign in with Pubky Ring QR auth
+- Sign in with a Pubky Ring QR code or deep link
 - `Content` and `Style` tabs inside the flipped editor
 - Avatar upload
 - Name and bio editing
@@ -136,7 +136,8 @@ See [the security audit](docs/security-audit-2026-11-24.md) for the changes, ver
 | `src/lib/profile-data.js` | Draft defaults, validation and Social v0 document serialization |
 | `src/lib/homeserver.js`, `src/lib/nexus.js` | Bounded public reads and Nexus v0 queries |
 | `src/lib/media.js`, `src/lib/posts.js` | Media resolution, blob ownership and post loading |
-| `src/lib/session.js` | SDK initialization, Ring authentication and session lifecycle |
+| `src/lib/session.js` | SDK initialization, Ring authentication and grant sessions |
+| `src/lib/accounts.js` | Pubky Accounts launch and callback |
 
 View functions receive explicit data and state; they do not mutate application state or start network requests. The existing `pubky.js` exports remain available to callers.
 
@@ -150,9 +151,29 @@ npm run build
 
 Vite will generate a static output in `dist/`.
 
+## Sign in from Pubky Accounts
+
+Direct visits keep the Ring sign-in flow. An Accounts launch opens the signed-in owner's profile.
+If there is no saved session, MyPubky requests a child grant. Both paths use the same permissions.
+
+1. Build for staging with `npm run build -- --mode staging` or `docker build --build-arg BUILD_MODE=staging .`.
+   [Staging](.env.staging) uses the staging Accounts endpoint, relay and Nexus.
+2. Serve `index.html` at `/auth/callback` on the HTTPS host. The included Nginx config already does this.
+3. In the [Accounts catalog](https://github.com/pubky/pubky-accounts/blob/main/src/apps/catalog.ts), register
+   `mypubky.com` with the exact callback `<origin>/auth/callback` and launch URL `<origin>/auth/callback?launch=1`.
+   Allow only `/pub/pubky.app/profile.json:rw`, `/pub/mypubky.com/:rw` and `/pub/paykit/v0/:rw`.
+
+Production builds leave Accounts disabled by default. Register the production URLs first, then set
+`VITE_PUBKY_ACCOUNTS_AUTHORIZATION_URL` to the production HTTPS `/authorize` URL at build time.
+The deployment workflow reads the GitHub Actions variable of the same name.
+
+The SDK stores grants in IndexedDB. MyPubky selects the saved session by ID and never exports the
+grant secret. Users with a legacy cookie session need to sign in once more. The app attempts to
+revoke the old cookie and discards its local reference.
+
 ## Deployment
 
-The [Deploy workflow](.github/workflows/deploy.yml) builds and publishes a container on pushes to `main`, then deploys it to the `mypubky-com` Cloud Run service behind the Google Cloud load balancer. It also supports manual dispatch. The Docker build runs `npm run check` before producing the Nginx runtime image, so failed tests or builds stop publication.
+The [Deploy workflow](.github/workflows/deploy.yml) builds and publishes a container on pushes to `main`, then deploys it to the `mypubky-com` Cloud Run service behind the Google Cloud load balancer. It also supports manual dispatch. The Docker build runs the tests and Vite build before producing the Nginx runtime image, so failed tests or builds stop publication.
 
 `nginx.conf` serves the SPA on port 3000, caches hashed assets, and supplies the response security headers used by the Cloud Run deployment. GitHub credentials and cloud deployment secrets are managed by the operations workflow.
 
@@ -194,8 +215,6 @@ Escape closes the topmost dialog first, then an open card panel. Closing the edi
 
 ## Notes
 
-- Auth is handled with Pubky Ring QR approval
-- Cookie-session metadata is stored locally and restored when possible; the SDK keeps the authentication cookie separate
 - The app includes lightweight session diagnostics to help explain when a session expires or loses required permissions
 - Uploaded media is currently capped by app rules for simpler UX
 - New uploads accept PNG, JPEG, GIF, WebP and AVIF images, plus MP4, WebM, Ogg and MOV backgrounds. SVG and HTML uploads are rejected. The 10 MB limit and media signatures are checked again before writing.

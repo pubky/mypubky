@@ -1,8 +1,8 @@
 import {
   getSdk, getStoredSession, extractSessionPubky, hasRequiredCapabilities,
   getSessionCapabilities, readSessionDiagnostic, writeSessionDiagnostic,
-  createSessionStateError, extractStatusCode, invalidateStoredSession,
-  persistSession, isCurrentSession
+  createSessionStateError, extractStatusCode, signOut,
+  isCurrentSession
 } from "./session.js";
 export { createAuthFlow, waitForAuth, restoreSession, signOut, resetActiveSession } from "./session.js";
 export { createEmptyDraft } from "./profile-data.js";
@@ -97,7 +97,7 @@ function saveError(error, session, pubky, attempt) {
   }
   if ((statusCode === 401 || statusCode === 403) && isCurrentSession(session)) {
     const reason = statusCode === 401 ? "expired" : "write-forbidden";
-    invalidateStoredSession({ keepPubky: true });
+    void signOut();
     const diagnostic = writeSessionDiagnostic(reason, { pubky, statusCode });
     return createSessionStateError(`${prefix}Sign in again to finish saving. Your edits are kept.`, reason, diagnostic);
   }
@@ -353,7 +353,6 @@ async function performProfileSave(pubky, draft, { currentProfile = {} } = {}) {
     }
     if ([401, 403].includes(extractStatusCode(error))) throw saveError(error, session, pubky, attempt);
   }
-  persistSession(session);
 
   // A confirmed save must not depend on Nexus or a second homeserver read succeeding.
   const profile = mergeProfileData(pubkyAppProfile, {
