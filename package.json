@@ -16,7 +16,7 @@
   "dependencies": {
     "@noble/hashes": "2.4.0",
     "@scure/base": "2.4.0",
-    "@synonymdev/pubky": "0.18.0",
+    "@synonymdev/pubky": "0.20.0",
     "qr": "0.7.2"
   },
   "devDependencies": {

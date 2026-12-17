@@ -1,14 +1,13 @@
 import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
 import { AUTH_CAPABILITY_ENTRIES, CARD_SETTINGS_PATH, PUBKY_PROFILE_PATH } from "../src/lib/config.js";
 
-const mocks = vi.hoisted(() => ({ session: null, sdk: { client: { fetch: vi.fn() }, publicStorage: { list: vi.fn() } }, persist: vi.fn() }));
+const mocks = vi.hoisted(() => ({ session: null, sdk: { client: { fetch: vi.fn() }, publicStorage: { list: vi.fn() } } }));
 vi.mock("../src/lib/session.js", async () => {
   const actual = await vi.importActual("../src/lib/session.js");
   return {
     ...actual,
     getSdk: () => mocks.sdk,
     getStoredSession: async () => mocks.session,
-    persistSession: mocks.persist,
     isCurrentSession: (session) => session === mocks.session,
     readSessionDiagnostic: () => null,
     writeSessionDiagnostic: (reason) => ({ reason })

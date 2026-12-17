@@ -4,6 +4,7 @@ dist
 .git
 .github
 .env*
+!.env.staging
 *.log
 Dockerfile
 .dockerignore

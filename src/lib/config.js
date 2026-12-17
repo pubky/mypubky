@@ -22,7 +22,9 @@ export const PAYKIT_BITCOIN_METHOD_IDS = {
   regtestP2sh: "btc-regtest-p2sh",
   regtestP2pkh: "btc-regtest-p2pkh"
 };
-export const RELAY_URL = "https://httprelay.pubky.app/inbox/";
+export const RELAY_URL = import.meta.env?.VITE_PUBKY_HTTP_RELAY || "https://httprelay.pubky.app/inbox/";
+export const ACCOUNTS_URL = import.meta.env?.VITE_PUBKY_ACCOUNTS_AUTHORIZATION_URL;
+export const ACCOUNTS_CALLBACK = "/auth/callback";
 export const NEXUS_URL = import.meta.env?.VITE_NEXUS_URL || "https://nexus.pubky.app";
 export const CDN_URL = import.meta.env?.VITE_CDN_URL || `${NEXUS_URL}/static`;
 export const PKARR_RELAYS = (import.meta.env?.VITE_PKARR_RELAYS || "https://pkarr.pubky.app,https://pkarr.pubky.org")
@@ -111,7 +113,8 @@ export const AUTH_CAPABILITIES = AUTH_CAPABILITY_ENTRIES.join(",");
 
 export const STORAGE_KEYS = {
   lastPubky: "mypubky:last-pubky",
-  lastSession: "mypubky:last-session",
+  legacySession: "mypubky:last-session",
+  lastSession: "mypubky:session-id",
   lastSessionDiagnostic: "mypubky:last-session-diagnostic",
   draftShareMode: "mypubky:last-share-mode"
 };
